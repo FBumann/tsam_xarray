@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.8](https://github.com/FBumann/tsam_xarray/compare/v0.6.7...v0.6.8) (2026-12-17)
+
+
+### Performance Improvements
+
+* reshape single-cluster_dim representatives instead of stacking ([#125](https://github.com/FBumann/tsam_xarray/issues/125)) ([28d2ab6](https://github.com/FBumann/tsam_xarray/commit/28d2ab6382ea28b52284155db5b5d7d156f2732b))
+
 ## [0.6.7](https://github.com/FBumann/tsam_xarray/compare/v0.6.6...v0.6.7) (2026-09-08)
 
 
