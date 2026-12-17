@@ -431,9 +431,10 @@ def _representatives_to_da(
         df.index = df.index.droplevel(2)  # drop segment_duration
     df.index.names = [dim_names.cluster, dim_names.timestep]
 
+    clusters = df.index.get_level_values(0).unique()
+    timesteps = df.index.get_level_values(1).unique()
+
     if not col_dims:
-        clusters = df.index.get_level_values(0).unique()
-        timesteps = df.index.get_level_values(1).unique()
         values = df.values.squeeze(axis=1).reshape(len(clusters), len(timesteps))
         return xr.DataArray(
             values,
@@ -441,62 +442,23 @@ def _representatives_to_da(
             coords={dim_names.cluster: clusters, dim_names.timestep: timesteps},
         )
 
-    fast = _wide_frame_to_da(df, [dim_names.cluster, dim_names.timestep])
-    if fast is not None:
-        return fast
+    if len(col_dims) == 1:
+        # Rows are (cluster, timestep) in order, so a reshape does what
+        # DataFrame.stack() does, without its cost on many columns (pandas 2).
+        cube = df.to_numpy().reshape(len(clusters), len(timesteps), df.shape[1])
+        return xr.DataArray(
+            cube,
+            dims=[dim_names.cluster, dim_names.timestep, col_dims[0]],
+            coords={
+                dim_names.cluster: clusters,
+                dim_names.timestep: timesteps,
+                col_dims[0]: df.columns,
+            },
+        )
+
     stacked = df.stack(df.columns.names, future_stack=True)
     da: xr.DataArray = stacked.to_xarray()  # type: ignore[assignment]
     return da
-
-
-def _product_levels(index: pd.Index) -> list[pd.Index] | None:
-    """Return per-level labels if ``index`` is their full product in C order.
-
-    A plain index counts as a product of one level. Returns ``None`` when the
-    index is not such a product (missing or reordered combinations,
-    duplicates), in which case callers fall back to the generic pandas path.
-    """
-    if not isinstance(index, pd.MultiIndex):
-        return [index] if index.is_unique else None
-    levels = [index.unique(level=i) for i in range(index.nlevels)]
-    if len(index) != int(np.prod([len(lv) for lv in levels])):
-        return None
-    product = pd.MultiIndex.from_product(levels, names=index.names)
-    if not index.equals(product):
-        return None
-    return levels
-
-
-def _wide_frame_to_da(
-    df: pd.DataFrame,
-    row_dims: list[str],
-) -> xr.DataArray | None:
-    """Reshape a wide DataFrame into a DataArray without ``DataFrame.stack``.
-
-    Rows become ``row_dims`` and columns become one dim per column level,
-    keeping the order labels appear in. Equivalent to
-    ``df.stack(df.columns.names).to_xarray()`` whenever both the row and the
-    column index are full products, but a plain reshape of the underlying
-    array. Returns ``None`` when either index is not a full product.
-    """
-    row_levels = _product_levels(df.index)
-    col_levels = _product_levels(df.columns)
-    if row_levels is None or col_levels is None or len(row_levels) != len(row_dims):
-        return None
-    col_dims = [str(n) for n in df.columns.names]
-    if any(n is None for n in df.columns.names) or len(set(col_dims)) != len(col_dims):
-        return None
-    shape = [len(lv) for lv in (*row_levels, *col_levels)]
-    values = df.to_numpy().reshape(shape)
-    # Pass the pandas indexes themselves, not arrays: that keeps extension
-    # dtypes such as tz-aware datetimes, exactly as ``to_xarray()`` does.
-    coords = {
-        d: lv
-        for d, lv in zip(
-            [*row_dims, *col_dims], [*row_levels, *col_levels], strict=True
-        )
-    }
-    return xr.DataArray(values, dims=[*row_dims, *col_dims], coords=coords)
 
 
 def _segment_durations_to_da(
@@ -533,9 +495,6 @@ def _reconstructed_to_da(
             coords={time_dim: df.index},
         )
 
-    fast = _wide_frame_to_da(df, [time_dim])
-    if fast is not None:
-        return fast
     stacked = df.stack(df.columns.names, future_stack=True)
     da: xr.DataArray = stacked.to_xarray()  # type: ignore[assignment]
     return da
