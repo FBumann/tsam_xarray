@@ -423,7 +423,10 @@ def _representatives_to_da(
     col_dims: list[str],
     dim_names: DimNames,
 ) -> xr.DataArray:
-    """Convert cluster_representatives DataFrame to DataArray."""
+    """Convert cluster_representatives DataFrame to DataArray.
+
+    A single cluster_dim is reshaped directly (fast); several use stack().
+    """
     df = df.copy()
     # With segmentation, index has 3 levels: (cluster, segment_step, segment_duration)
     # Without: 2 levels: (cluster, timestep)
@@ -431,14 +434,29 @@ def _representatives_to_da(
         df.index = df.index.droplevel(2)  # drop segment_duration
     df.index.names = [dim_names.cluster, dim_names.timestep]
 
+    clusters = df.index.get_level_values(0).unique()
+    timesteps = df.index.get_level_values(1).unique()
+
     if not col_dims:
-        clusters = df.index.get_level_values(0).unique()
-        timesteps = df.index.get_level_values(1).unique()
         values = df.values.squeeze(axis=1).reshape(len(clusters), len(timesteps))
         return xr.DataArray(
             values,
             dims=[dim_names.cluster, dim_names.timestep],
             coords={dim_names.cluster: clusters, dim_names.timestep: timesteps},
+        )
+
+    if len(col_dims) == 1:
+        # Rows are (cluster, timestep) in order, so a reshape does what
+        # DataFrame.stack() does, without its cost on many columns (pandas 2).
+        cube = df.to_numpy().reshape(len(clusters), len(timesteps), df.shape[1])
+        return xr.DataArray(
+            cube,
+            dims=[dim_names.cluster, dim_names.timestep, col_dims[0]],
+            coords={
+                dim_names.cluster: clusters,
+                dim_names.timestep: timesteps,
+                col_dims[0]: df.columns,
+            },
         )
 
     stacked = df.stack(df.columns.names, future_stack=True)
