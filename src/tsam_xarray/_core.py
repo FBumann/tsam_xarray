@@ -488,8 +488,10 @@ def _wide_frame_to_da(
         return None
     shape = [len(lv) for lv in (*row_levels, *col_levels)]
     values = df.to_numpy().reshape(shape)
+    # Pass the pandas indexes themselves, not arrays: that keeps extension
+    # dtypes such as tz-aware datetimes, exactly as ``to_xarray()`` does.
     coords = {
-        d: np.asarray(lv)
+        d: lv
         for d, lv in zip(
             [*row_dims, *col_dims], [*row_levels, *col_levels], strict=True
         )

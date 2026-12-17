@@ -63,7 +63,7 @@ def test_representatives_match_generic(case: str) -> None:
     fast = _core._representatives_to_da(reps, col_dims, dim_names)
     generic = _generic_wide_to_da(reps, [dim_names.cluster, dim_names.timestep])
 
-    xr.testing.assert_identical(fast, generic)
+    _assert_identical_with_dtypes(fast, generic)
 
 
 @pytest.mark.parametrize("case", COLUMN_CASES)
@@ -83,7 +83,7 @@ def test_segmented_representatives_match_generic(case: str) -> None:
         reps.droplevel(2), [dim_names.cluster, dim_names.timestep]
     )
 
-    xr.testing.assert_identical(fast, generic)
+    _assert_identical_with_dtypes(fast, generic)
 
 
 @pytest.mark.parametrize("case", COLUMN_CASES)
@@ -95,7 +95,52 @@ def test_reconstructed_matches_generic(case: str) -> None:
     fast = _core._reconstructed_to_da(rec, "time", col_dims)
     generic = _generic_wide_to_da(rec, ["time"])
 
-    xr.testing.assert_identical(fast, generic)
+    _assert_identical_with_dtypes(fast, generic)
+
+
+def _assert_identical_with_dtypes(a: xr.DataArray, b: xr.DataArray) -> None:
+    """``assert_identical`` plus coordinate dtypes, which it does not compare."""
+    xr.testing.assert_identical(a, b)
+    for name in b.coords:
+        assert a.coords[name].dtype == b.coords[name].dtype, name
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.date_range("2020-01-01", periods=48, freq="h", tz="Europe/Berlin"),
+        pd.date_range("2020-01-01", periods=48, freq="h"),
+        pd.RangeIndex(48),
+    ],
+    ids=["tz-aware", "naive", "range"],
+)
+@pytest.mark.parametrize(
+    "columns",
+    [
+        pd.Index(["b", "a", "c"], name="variable"),
+        pd.Index([30, 10, 20], name="variable"),
+    ],
+    ids=["str-labels", "int-labels"],
+)
+def test_reconstructed_keeps_index_dtypes(index: pd.Index, columns: pd.Index) -> None:
+    df = pd.DataFrame(
+        np.random.default_rng(0).random((len(index), len(columns))),
+        index=index,
+        columns=columns,
+    )
+    fast = _core._reconstructed_to_da(df, "time", ["variable"])
+    _assert_identical_with_dtypes(fast, _generic_wide_to_da(df, ["time"]))
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        pd.Index(["a", "a", "b"], name="variable"),
+    ],
+)
+def test_duplicate_labels_fall_back(index: pd.Index) -> None:
+    df = _frame(index)
+    assert _core._wide_frame_to_da(df, ["time"]) is None
 
 
 def test_non_product_columns_fall_back() -> None:
