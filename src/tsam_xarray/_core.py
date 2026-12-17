@@ -423,7 +423,10 @@ def _representatives_to_da(
     col_dims: list[str],
     dim_names: DimNames,
 ) -> xr.DataArray:
-    """Convert cluster_representatives DataFrame to DataArray."""
+    """Convert cluster_representatives DataFrame to DataArray.
+
+    A single cluster_dim is reshaped directly (fast); several use stack().
+    """
     df = df.copy()
     # With segmentation, index has 3 levels: (cluster, segment_step, segment_duration)
     # Without: 2 levels: (cluster, timestep)
@@ -443,10 +446,8 @@ def _representatives_to_da(
         )
 
     if len(col_dims) == 1:
-        # Fast path, only for a single cluster_dim: the flat columns map
-        # one-to-one onto that dim. Rows are (cluster, timestep) in order,
-        # so a reshape does what DataFrame.stack() does, without its cost
-        # on many columns (pandas 2).
+        # Rows are (cluster, timestep) in order, so a reshape does what
+        # DataFrame.stack() does, without its cost on many columns (pandas 2).
         cube = df.to_numpy().reshape(len(clusters), len(timesteps), df.shape[1])
         return xr.DataArray(
             cube,
@@ -458,10 +459,6 @@ def _representatives_to_da(
             },
         )
 
-    # Several cluster_dims: the columns are a MultiIndex that may not cover
-    # every label combination, or may not be in sorted order. stack() and
-    # to_xarray() handle both (NaN fill, alignment), so these keep the slow
-    # path.
     stacked = df.stack(df.columns.names, future_stack=True)
     da: xr.DataArray = stacked.to_xarray()  # type: ignore[assignment]
     return da
